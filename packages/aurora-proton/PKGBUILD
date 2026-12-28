@@ -3,16 +3,16 @@
 pkgname=aurora-proton
 pkgver=11.9
 pkgrel=19
-pkgdesc='Native ARM64 Proton SVE, audio, win32u Vulkan VR, FEX Wine, DXVK and Borealis vkd3d-proton fixes with verified first-launch GE preparation'
+pkgdesc='Native ARM64 Proton SVE, audio, win32u Vulkan VR, Wayland direct scanout, FEX Wine, DXVK and Borealis vkd3d-proton fixes with verified first-launch GE preparation'
 arch=('aarch64')
 url='https://github.com/GloriousEggroll/proton-ge-custom'
-# Shipped: Wine's ntdll.so, ntdll.dll, winepulse.so, win32u.so and patches (LGPL-2.1-or-later), Aurora FEX Wine
+# Shipped: Wine's ntdll.so, ntdll.dll, winepulse.so, win32u.so, winewayland.so and patches (LGPL-2.1-or-later), Aurora FEX Wine
 # DLLs/Unix libraries (MIT/Apache-2.0/BSL-1.0/BSD-3-Clause/GPL-2.0-only), vkd3d-proton's
 # d3d12.dll and d3d12core.dll (LGPL-2.1-or-later, with dxil-spirv and dxbc-spirv, MIT),
 # DXVK (Zlib, with libdisplay-info and dxbc-spirv, MIT),
 # prepare-proton.py, arm64x.py and packaging (MIT). GE's own files are downloaded by each user.
 license=('Zlib' 'LGPL-2.1-or-later' 'MIT' 'Apache-2.0' 'BSL-1.0' 'BSD-3-Clause' 'GPL-2.0-only')
-depends=('glibc' 'libpulse' 'systemd-libs' 'alsa-lib' 'python' 'coreutils' 'ca-certificates')
+depends=('glibc' 'libpulse' 'systemd-libs' 'alsa-lib' 'wayland' 'libxkbcommon' 'python' 'coreutils' 'ca-certificates')
 makedepends=('autoconf' 'bison' 'flex' 'perl' 'python' 'pkgconf' 'clang' 'lld' 'llvm' 'patchelf'
              'cmake' 'ninja' 'gcc' 'meson' 'glslang'
              'freetype2' 'fontconfig' 'dbus' 'libglvnd' 'vulkan-icd-loader')
@@ -129,6 +129,7 @@ source+=(
   verify-proton.py
   wine-sve-guard.patch
   wine-pulse-cap-8ch.patch
+  wine-wayland-direct-scanout.patch
   README.md
   prepare-proton.py
   arm64x.py
@@ -174,11 +175,12 @@ sha256sums=(
   'aa68d77ef88475db710bf647017f5ccb13ceec6f55f3defa37e995b043eb990b'
   'e0099a9035521b29523915fae2e5f1b38229df896191e4a046f7b0d55a45c7d2'
   '34e71c085636fbc1726482996d92719d0a16e6a6097970ecf2990a27b3821162'
-  'd818cbb0c8ba3bb26bb4434f85930d3c7db1769dcdf2269da0ba8da60bd7a86c'
+  '59ef33f43398cb915ddeb6c89c47692c4fafbab10abc50c5b066372e1230f74c'
   'd514445e22794261560ef0109710f08449e0a145c92843049f71079c2c1fb6d2'
   '79254e425be89d23505b208568b29373cff22fb8c8cc8abe9b00b19f810fde55'
   '618d130c651d2c556c52e2ac8ef2f7215a50c3203f72cff17764553413ccd797'
   '3427e2a3e073f2ad811a22c44875a33cc73345e7d1cbd63bc1d83b0ea56ba0fb'
+  '298d9745532f1916cb4a672febac73c1e74e80ac1a3683cdbbc6cdd7793db5c2'
   '64291b298fd023c6f29bb0c27427ad1c788c72a8287b84ff378ea5c869bbb06b'
   'bf17023a1d537ba43f001db3bea578ea6c2912df85050055e2b04411b0520989'
   'aaf3f1026eba09ea96cb951c56d559b4a096745fae8f4e6fd847e4e1c38cccd9'
@@ -293,6 +295,7 @@ build() {
     "$srcdir/$_staging_commit.tar.gz" "$srcdir/e813ca5771658b00875924ab88d525322e50d39f.patch" \
     "$srcdir/vk.xml" "$srcdir/video.xml" "$srcdir/wine-sve-guard.patch" \
     "$srcdir/wine-pulse-cap-8ch.patch" \
+    "$srcdir/wine-wayland-direct-scanout.patch" \
     "$srcdir/steam-native/proton" "${_ntdll_patches[@]}"
   # Required even for makepkg --nocheck: refuse an incompatible replacement.
   _verify_ntdll
@@ -300,9 +303,14 @@ build() {
     "$srcdir/ntdll-build/ge/wine/build/dlls/winepulse.drv/winepulse.so"
   python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/win32u.so" \
     "$srcdir/ntdll-build/ge/wine/build/dlls/win32u/win32u.so"
+  python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/winewayland.so" \
+    "$srcdir/ntdll-build/ge/wine/build/dlls/winewayland.drv/winewayland.so"
   local _soname
   for _soname in libfreetype.so.6 libfontconfig.so.1 libdbus-1.so.3 libEGL.so.1 libvulkan.so.1 liblsteamclient_overlay_bridge.so.1; do
     grep -aFq "$_soname" "$srcdir/ntdll-build/ge/wine/build/dlls/win32u/win32u.so"
+  done
+  for _soname in libwayland-client.so.0 libwayland-egl.so.1 libxkbcommon.so.0 libxkbregistry.so.0; do
+    grep -aFq "$_soname" "$srcdir/ntdll-build/ge/wine/build/dlls/winewayland.drv/winewayland.so"
   done
 
   bash "$srcdir/build-fex-wine.sh" "$srcdir/fex-wine-build" \
@@ -338,9 +346,14 @@ check() {
     "$srcdir/ntdll-build/ge/wine/build/dlls/winepulse.drv/winepulse.so"
   python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/win32u.so" \
     "$srcdir/ntdll-build/ge/wine/build/dlls/win32u/win32u.so"
+  python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/winewayland.so" \
+    "$srcdir/ntdll-build/ge/wine/build/dlls/winewayland.drv/winewayland.so"
   local _soname
   for _soname in libfreetype.so.6 libfontconfig.so.1 libdbus-1.so.3 libEGL.so.1 libvulkan.so.1 liblsteamclient_overlay_bridge.so.1; do
     grep -aFq "$_soname" "$srcdir/ntdll-build/ge/wine/build/dlls/win32u/win32u.so"
+  done
+  for _soname in libwayland-client.so.0 libwayland-egl.so.1 libxkbcommon.so.0 libxkbregistry.so.0; do
+    grep -aFq "$_soname" "$srcdir/ntdll-build/ge/wine/build/dlls/winewayland.drv/winewayland.so"
   done
   PATH="$srcdir/llvm-mingw/bin:$PATH" python "$srcdir/verify-proton.py" --fex-wine \
     "$srcdir/bundle/files/lib/wine" "$srcdir/fex-wine-build/install/usr/lib/wine"
@@ -363,13 +376,18 @@ package() {
   local library="$srcdir/ntdll-build/ge/wine/build/dlls/ntdll/ntdll.so"
   local pulse_library="$srcdir/ntdll-build/ge/wine/build/dlls/winepulse.drv/winepulse.so"
   local win32u_library="$srcdir/ntdll-build/ge/wine/build/dlls/win32u/win32u.so"
+  local wayland_library="$srcdir/ntdll-build/ge/wine/build/dlls/winewayland.drv/winewayland.so"
   local fex_wine="$srcdir/fex-wine-build/install/usr/lib/wine"
   _verify_ntdll
   python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/winepulse.so" "$pulse_library"
   python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/win32u.so" "$win32u_library"
+  python "$srcdir/verify-proton.py" "$srcdir/bundle/files/lib/wine/aarch64-unix/winewayland.so" "$wayland_library"
   local _soname
   for _soname in libfreetype.so.6 libfontconfig.so.1 libdbus-1.so.3 libEGL.so.1 libvulkan.so.1 liblsteamclient_overlay_bridge.so.1; do
     grep -aFq "$_soname" "$win32u_library"
+  done
+  for _soname in libwayland-client.so.0 libwayland-egl.so.1 libxkbcommon.so.0 libxkbregistry.so.0; do
+    grep -aFq "$_soname" "$wayland_library"
   done
   PATH="$srcdir/llvm-mingw/bin:$PATH" python "$srcdir/verify-proton.py" --fex-wine \
     "$srcdir/bundle/files/lib/wine" "$fex_wine"
@@ -378,6 +396,7 @@ package() {
   install -m755 "$srcdir/ntdll-build/ge/wine/build/dlls/ntdll/aarch64-windows/ntdll.dll" "$destination/ntdll.dll"
   install -m755 "$pulse_library" "$destination/winepulse.so"
   install -m755 "$win32u_library" "$destination/win32u.so"
+  install -m755 "$wayland_library" "$destination/winewayland.so"
   install -m755 "$fex_wine/aarch64-unix/libarm64ecfex.so" "$destination/fex/aarch64-unix/libarm64ecfex.so"
   install -m755 "$fex_wine/aarch64-unix/libwow64fex.so" "$destination/fex/aarch64-unix/libwow64fex.so"
   install -m755 "$fex_wine/aarch64-windows/libarm64ecfex.dll" "$destination/fex/aarch64-windows/libarm64ecfex.dll"
@@ -427,6 +446,10 @@ replacements = {
     "files/lib/wine/aarch64-unix/win32u.so": {
         "source": "win32u.so",
         "sha256": sha(destination / "win32u.so"),
+    },
+    "files/lib/wine/aarch64-unix/winewayland.so": {
+        "source": "winewayland.so",
+        "sha256": sha(destination / "winewayland.so"),
     },
     "files/lib/wine/aarch64-unix/libarm64ecfex.so": {
         "source": "fex/aarch64-unix/libarm64ecfex.so",
